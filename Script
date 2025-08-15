@@ -10,15 +10,15 @@ local highlights = {}
 local nameTags = {}
 local tracers = {}
 local updateLoop = nil
+
 local MAX_NAME_DISTANCE = 3000
 local CLOSE_DISTANCE = 750
+
+-- Typing mode variables
 local typingMode = false
 local typedName = ""
-local trackedPlayers = {}
 
-local PlayerModule = require(LocalPlayer:WaitForChild("PlayerScripts"):WaitForChild("PlayerModule"))
-local Controls = PlayerModule:GetControls()
-
+-- Create ScreenGui for typed text display
 local typingGui = Instance.new("ScreenGui")
 typingGui.Name = "TypingNameGui"
 typingGui.Enabled = false
@@ -36,11 +36,12 @@ typingLabel.TextScaled = true
 typingLabel.Text = ""
 typingLabel.Parent = typingGui
 
+-- Create tracers using Drawing API
 local function createTracerForPlayer(player)
 	if tracers[player] then return end
 	local line = Drawing.new("Line")
 	line.Thickness = 1.5
-	line.Color = Color3.new(1, 0, 0)
+	line.Color = Color3.new(1, 0, 0) -- default red for close range
 	line.Visible = false
 	tracers[player] = line
 end
@@ -52,11 +53,14 @@ local function removeTracerForPlayer(player)
 	end
 end
 
+local trackedPlayers = {}
+
 local function createCham(targetPlayer)
 	if targetPlayer == LocalPlayer then return end
 	if not targetPlayer.Character then return end
 	if highlights[targetPlayer] then return end
 
+	-- Highlight
 	local highlight = Instance.new("Highlight")
 	highlight.Name = "ChamHighlight"
 	highlight.FillTransparency = 0.5
@@ -66,6 +70,7 @@ local function createCham(targetPlayer)
 	highlight.Parent = targetPlayer.Character
 	highlights[targetPlayer] = highlight
 
+	-- Name + Distance Billboard
 	local head = targetPlayer.Character:FindFirstChild("Head")
 	if head then
 		local billboard = Instance.new("BillboardGui")
@@ -82,13 +87,14 @@ local function createCham(targetPlayer)
 		textLabel.TextColor3 = Color3.new(1, 1, 1)
 		textLabel.Font = Enum.Font.SourceSansBold
 		textLabel.TextScaled = false
-		textLabel.TextSize = 14
+		textLabel.TextSize = 14 -- default small size
 		textLabel.TextStrokeTransparency = 0
 		textLabel.Parent = billboard
 
 		nameTags[targetPlayer] = {Gui = billboard, Label = textLabel}
 	end
 
+	-- Create tracer
 	createTracerForPlayer(targetPlayer)
 end
 
@@ -114,11 +120,13 @@ local function updateCham(targetPlayer)
 	if tagData and LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Head") and targetPlayer.Character:FindFirstChild("Head") then
 		local headPos = targetPlayer.Character.Head.Position
 		local distance = (LocalPlayer.Character.Head.Position - headPos).Magnitude
+
 		local isTracked = trackedPlayers[targetPlayer] == true
 
 		if isTracked then
+			-- Show always, green color, tracer
 			tagData.Gui.Enabled = true
-			tagData.Label.TextColor3 = Color3.new(0, 1, 0)
+			tagData.Label.TextColor3 = Color3.new(0, 1, 0) -- green
 			tagData.Label.TextSize = 18
 			tagData.Label.Text = string.format("%s [%d]", targetPlayer.Name, distance)
 
@@ -138,7 +146,7 @@ local function updateCham(targetPlayer)
 			tagData.Label.Text = string.format("%s [%d]", targetPlayer.Name, distance)
 
 			if distance <= CLOSE_DISTANCE then
-				tagData.Label.TextColor3 = Color3.new(1, 0, 0)
+				tagData.Label.TextColor3 = Color3.new(1, 0, 0) -- red
 				tagData.Label.TextSize = 18
 
 				if tracerLine then
@@ -153,7 +161,7 @@ local function updateCham(targetPlayer)
 					end
 				end
 			else
-				tagData.Label.TextColor3 = Color3.new(1, 1, 1)
+				tagData.Label.TextColor3 = Color3.new(1, 1, 1) -- white
 				tagData.Label.TextSize = 14
 				if tracerLine then
 					tracerLine.Visible = false
@@ -197,6 +205,7 @@ local function startUpdateLoop()
 			updateCham(player)
 		end
 		cleanUpChams()
+		-- Update typing text display
 		if typingMode then
 			typingLabel.Text = "Track Player: " .. typedName
 		else
@@ -260,20 +269,18 @@ UserInputService.InputBegan:Connect(function(input, isProcessed)
 	end
 
 	if input.KeyCode == Enum.KeyCode.J then
+		-- Toggle typing mode
 		typingMode = not typingMode
 		typedName = ""
 		typingGui.Enabled = typingMode
-		if typingMode then
-			Controls:Disable()
-		else
-			Controls:Enable()
-		end
 		return
 	end
 
 	if typingMode then
 		if input.KeyCode == Enum.KeyCode.Return then
+			-- Toggle tracking for players matching typedName
 			local lowerTyped = typedName:lower()
+			local foundMatch = false
 			for _, player in pairs(Players:GetPlayers()) do
 				if player.Name:lower():find(lowerTyped) then
 					if trackedPlayers[player] then
@@ -281,21 +288,26 @@ UserInputService.InputBegan:Connect(function(input, isProcessed)
 					else
 						trackedPlayers[player] = true
 					end
+					foundMatch = true
 				end
+			end
+			if not foundMatch then
+				-- Optional: print("No player found")
 			end
 			typedName = ""
 			typingMode = false
 			typingGui.Enabled = false
-			Controls:Enable()
 		elseif input.KeyCode == Enum.KeyCode.Escape then
+			-- Cancel typing mode
 			typingMode = false
 			typedName = ""
 			typingGui.Enabled = false
-			Controls:Enable()
 		elseif input.KeyCode == Enum.KeyCode.Backspace then
 			typedName = typedName:sub(1, -2)
 		else
+			-- Accept alphanumeric keys only
 			local keyName = input.KeyCode.Name
+			-- Handle single character keys (letters/numbers)
 			if #keyName == 1 and keyName:match("[%w]") then
 				typedName = typedName .. keyName
 			end
