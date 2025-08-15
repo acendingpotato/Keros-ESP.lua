@@ -1,0 +1,304 @@
+local UserInputService = game:GetService("UserInputService")
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+local RunService = game:GetService("RunService")
+local Camera = workspace.CurrentCamera
+local StarterGui = game:GetService("StarterGui")
+
+local chamEnabled = false
+local highlights = {}
+local nameTags = {}
+local tracers = {}
+local updateLoop = nil
+local MAX_NAME_DISTANCE = 3000
+local CLOSE_DISTANCE = 750
+local typingMode = false
+local typedName = ""
+local trackedPlayers = {}
+
+local PlayerModule = require(LocalPlayer:WaitForChild("PlayerScripts"):WaitForChild("PlayerModule"))
+local Controls = PlayerModule:GetControls()
+
+local typingGui = Instance.new("ScreenGui")
+typingGui.Name = "TypingNameGui"
+typingGui.Enabled = false
+typingGui.ResetOnSpawn = false
+typingGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+
+local typingLabel = Instance.new("TextLabel")
+typingLabel.Size = UDim2.new(0, 300, 0, 40)
+typingLabel.Position = UDim2.new(0, 10, 0, 10)
+typingLabel.BackgroundTransparency = 0.5
+typingLabel.BackgroundColor3 = Color3.new(0, 0, 0)
+typingLabel.TextColor3 = Color3.new(1, 1, 1)
+typingLabel.Font = Enum.Font.SourceSansBold
+typingLabel.TextScaled = true
+typingLabel.Text = ""
+typingLabel.Parent = typingGui
+
+local function createTracerForPlayer(player)
+	if tracers[player] then return end
+	local line = Drawing.new("Line")
+	line.Thickness = 1.5
+	line.Color = Color3.new(1, 0, 0)
+	line.Visible = false
+	tracers[player] = line
+end
+
+local function removeTracerForPlayer(player)
+	if tracers[player] then
+		tracers[player]:Remove()
+		tracers[player] = nil
+	end
+end
+
+local function createCham(targetPlayer)
+	if targetPlayer == LocalPlayer then return end
+	if not targetPlayer.Character then return end
+	if highlights[targetPlayer] then return end
+
+	local highlight = Instance.new("Highlight")
+	highlight.Name = "ChamHighlight"
+	highlight.FillTransparency = 0.5
+	highlight.OutlineTransparency = 1
+	highlight.FillColor = targetPlayer.Team and targetPlayer.Team.TeamColor.Color or Color3.new(1, 1, 1)
+	highlight.Adornee = targetPlayer.Character
+	highlight.Parent = targetPlayer.Character
+	highlights[targetPlayer] = highlight
+
+	local head = targetPlayer.Character:FindFirstChild("Head")
+	if head then
+		local billboard = Instance.new("BillboardGui")
+		billboard.Name = "NameDistanceTag"
+		billboard.Size = UDim2.new(0, 200, 0, 50)
+		billboard.Adornee = head
+		billboard.AlwaysOnTop = true
+		billboard.Enabled = false
+		billboard.Parent = head
+
+		local textLabel = Instance.new("TextLabel")
+		textLabel.Size = UDim2.new(1, 0, 1, 0)
+		textLabel.BackgroundTransparency = 1
+		textLabel.TextColor3 = Color3.new(1, 1, 1)
+		textLabel.Font = Enum.Font.SourceSansBold
+		textLabel.TextScaled = false
+		textLabel.TextSize = 14
+		textLabel.TextStrokeTransparency = 0
+		textLabel.Parent = billboard
+
+		nameTags[targetPlayer] = {Gui = billboard, Label = textLabel}
+	end
+
+	createTracerForPlayer(targetPlayer)
+end
+
+local function updateCham(targetPlayer)
+	if targetPlayer == LocalPlayer then return end
+	if not targetPlayer.Character then return end
+
+	local existing = highlights[targetPlayer]
+	if not existing then
+		createCham(targetPlayer)
+	else
+		local newColor = targetPlayer.Team and targetPlayer.Team.TeamColor.Color or Color3.new(1, 1, 1)
+		if existing.FillColor ~= newColor then
+			existing.FillColor = newColor
+		end
+		if existing.Adornee ~= targetPlayer.Character then
+			existing.Adornee = targetPlayer.Character
+		end
+	end
+
+	local tagData = nameTags[targetPlayer]
+	local tracerLine = tracers[targetPlayer]
+	if tagData and LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Head") and targetPlayer.Character:FindFirstChild("Head") then
+		local headPos = targetPlayer.Character.Head.Position
+		local distance = (LocalPlayer.Character.Head.Position - headPos).Magnitude
+		local isTracked = trackedPlayers[targetPlayer] == true
+
+		if isTracked then
+			tagData.Gui.Enabled = true
+			tagData.Label.TextColor3 = Color3.new(0, 1, 0)
+			tagData.Label.TextSize = 18
+			tagData.Label.Text = string.format("%s [%d]", targetPlayer.Name, distance)
+
+			if tracerLine then
+				local screenPos, onScreen = Camera:WorldToViewportPoint(targetPlayer.Character.Head.Position)
+				if onScreen then
+					tracerLine.Color = Color3.new(0, 1, 0)
+					tracerLine.From = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y)
+					tracerLine.To = Vector2.new(screenPos.X, screenPos.Y)
+					tracerLine.Visible = true
+				else
+					tracerLine.Visible = false
+				end
+			end
+		elseif distance <= MAX_NAME_DISTANCE then
+			tagData.Gui.Enabled = true
+			tagData.Label.Text = string.format("%s [%d]", targetPlayer.Name, distance)
+
+			if distance <= CLOSE_DISTANCE then
+				tagData.Label.TextColor3 = Color3.new(1, 0, 0)
+				tagData.Label.TextSize = 18
+
+				if tracerLine then
+					local screenPos, onScreen = Camera:WorldToViewportPoint(targetPlayer.Character.Head.Position)
+					if onScreen then
+						tracerLine.Color = Color3.new(1, 0, 0)
+						tracerLine.From = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y)
+						tracerLine.To = Vector2.new(screenPos.X, screenPos.Y)
+						tracerLine.Visible = true
+					else
+						tracerLine.Visible = false
+					end
+				end
+			else
+				tagData.Label.TextColor3 = Color3.new(1, 1, 1)
+				tagData.Label.TextSize = 14
+				if tracerLine then
+					tracerLine.Visible = false
+				end
+			end
+		else
+			tagData.Gui.Enabled = false
+			if tracerLine then
+				tracerLine.Visible = false
+			end
+		end
+	end
+end
+
+local function removeCham(targetPlayer)
+	if highlights[targetPlayer] then
+		highlights[targetPlayer]:Destroy()
+		highlights[targetPlayer] = nil
+	end
+	if nameTags[targetPlayer] then
+		if nameTags[targetPlayer].Gui then
+			nameTags[targetPlayer].Gui:Destroy()
+		end
+		nameTags[targetPlayer] = nil
+	end
+	removeTracerForPlayer(targetPlayer)
+	trackedPlayers[targetPlayer] = nil
+end
+
+local function cleanUpChams()
+	for player in pairs(highlights) do
+		if not player or not player.Parent or not player.Character then
+			removeCham(player)
+		end
+	end
+end
+
+local function startUpdateLoop()
+	updateLoop = RunService.RenderStepped:Connect(function()
+		for _, player in ipairs(Players:GetPlayers()) do
+			updateCham(player)
+		end
+		cleanUpChams()
+		if typingMode then
+			typingLabel.Text = "Track Player: " .. typedName
+		else
+			typingLabel.Text = ""
+		end
+	end)
+end
+
+local function stopUpdateLoop()
+	if updateLoop then
+		updateLoop:Disconnect()
+		updateLoop = nil
+	end
+end
+
+local function enableChams()
+	chamEnabled = true
+	for _, player in ipairs(Players:GetPlayers()) do
+		createCham(player)
+	end
+	startUpdateLoop()
+end
+
+local function disableChams()
+	chamEnabled = false
+	stopUpdateLoop()
+	for _, highlight in pairs(highlights) do
+		highlight:Destroy()
+	end
+	highlights = {}
+	for _, tagData in pairs(nameTags) do
+		if tagData.Gui then
+			tagData.Gui:Destroy()
+		end
+	end
+	nameTags = {}
+	for _, tracer in pairs(tracers) do
+		tracer:Remove()
+	end
+	tracers = {}
+	trackedPlayers = {}
+	typingMode = false
+	typedName = ""
+	typingGui.Enabled = false
+end
+
+local function toggleChams()
+	if chamEnabled then
+		disableChams()
+	else
+		enableChams()
+	end
+end
+
+UserInputService.InputBegan:Connect(function(input, isProcessed)
+	if isProcessed then return end
+
+	if input.KeyCode == Enum.KeyCode.H then
+		toggleChams()
+		return
+	end
+
+	if input.KeyCode == Enum.KeyCode.J then
+		typingMode = not typingMode
+		typedName = ""
+		typingGui.Enabled = typingMode
+		if typingMode then
+			Controls:Disable()
+		else
+			Controls:Enable()
+		end
+		return
+	end
+
+	if typingMode then
+		if input.KeyCode == Enum.KeyCode.Return then
+			local lowerTyped = typedName:lower()
+			for _, player in pairs(Players:GetPlayers()) do
+				if player.Name:lower():find(lowerTyped) then
+					if trackedPlayers[player] then
+						trackedPlayers[player] = nil
+					else
+						trackedPlayers[player] = true
+					end
+				end
+			end
+			typedName = ""
+			typingMode = false
+			typingGui.Enabled = false
+			Controls:Enable()
+		elseif input.KeyCode == Enum.KeyCode.Escape then
+			typingMode = false
+			typedName = ""
+			typingGui.Enabled = false
+			Controls:Enable()
+		elseif input.KeyCode == Enum.KeyCode.Backspace then
+			typedName = typedName:sub(1, -2)
+		else
+			local keyName = input.KeyCode.Name
+			if #keyName == 1 and keyName:match("[%w]") then
+				typedName = typedName .. keyName
+			end
+		end
+	end
+end)
